@@ -109,6 +109,34 @@ create_ticket(title, body, priority)
 }
 ```
 
+异步任务可以另外保留业务状态。MCP 的 `tools/call` 返回成功，只表示客户端拿到了可处理的工具结果。若底层服务的任务还在执行，工具包装层应返回任务 ID 和状态，界面继续显示等待。
+
+下面的离线练习使用简化的返回值，各字段由示例中的工具适配器定义。运行环境为 Python 3.11+，无需联网或安装依赖。
+
+```python
+def describe_result(result):
+    if result.get("isError"):
+        return "工具调用失败"
+    payload = result["structuredContent"]
+    state = payload["state"]
+    if state in {"created", "processing"}:
+        return f"等待任务 {payload['task_id']}"
+    if state == "succeeded" and payload.get("outputs"):
+        return "已取得结果"
+    if state == "failed":
+        return "生成任务失败"
+    return "待核对任务状态与产物"
+
+
+assert describe_result({"isError": True}) == "工具调用失败"
+assert describe_result({"structuredContent": {"state": "processing", "task_id": "fixture-01"}}) == "等待任务 fixture-01"
+assert describe_result({"structuredContent": {"state": "failed"}}) == "生成任务失败"
+assert describe_result({"structuredContent": {"state": "succeeded", "outputs": []}}) == "待核对任务状态与产物"
+assert describe_result({"structuredContent": {"state": "succeeded", "outputs": ["fixture-output"]}}) == "已取得结果"
+```
+
+`isError` 是工具结果中的错误标记。JSON-RPC 协议错误由客户端另行处理。实际接入时，按服务文档补齐终态枚举和字段映射。Ace Data Cloud 的异步任务接口提供了任务进行中和终态的另一个输入例子。核验范围为公开文档及上述五个离线响应。[MCP 工具结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [公开异步任务案例](https://docs.acedata.cloud/zh-Hans/concepts/async-tasks)
+
 ### 4. 写好 server instructions
 
 Server instructions 应说明：
